@@ -57,9 +57,9 @@ fn main() {
             .cloned()
             .unwrap_or_else(|| def.to_string())
     };
-    let model = get("--model", "models/en-ru-uk.tzf");
+    let explicit_model = args.iter().any(|a| a == "--model");
     let vad = get("--vad", "models/silero_vad.onnx");
-    let lang = get("--lang", "ru");
+    let lang_arg = get("--lang", "ru");
     let wav = get("--wav", "audio/ru_16k.wav");
     let mode = get("--mode", "file");
     let threads: usize = get("--threads", "4").parse().unwrap();
@@ -68,8 +68,40 @@ fn main() {
     let pcm = read_wav_16k_mono(&wav).unwrap();
     let dur = pcm.len() as f32 / tinyasr::SAMPLE_RATE as f32;
 
+    let lang = if lang_arg == "auto" {
+        let lid_path = get("--lid", "models/tinylid.bin");
+        let fallback = get("--fallback-lang", "ru");
+        let cands_str = get("--candidates", "ru,zh-Hans");
+        let cands: Vec<&str> = cands_str.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()).collect();
+        let mut lid = tinyasr::lid::Model::from_file(&lid_path).expect("load tinylid");
+        let vad_bytes = std::fs::read(&vad).expect("read vad for tinylid");
+        lid.set_vad(&vad_bytes).expect("set vad for tinylid");
+        lid.set_threads(threads);
+        let t_lid = Instant::now();
+        let det = lid.detect(&pcm, &cands);
+        let dt_lid = t_lid.elapsed().as_secs_f32() * 1000.0;
+        match det {
+            Some((code, p)) if p >= 0.4 => {
+                println!("[tinylid] detected {code} (p={p:.3}) in {dt_lid:.0}ms");
+                code
+            }
+            other => {
+                println!("[tinylid] unsure ({other:?}) in {dt_lid:.0}ms, fallback to {fallback}");
+                fallback
+            }
+        }
+    } else {
+        lang_arg
+    };
+
+    let default_model = if lang.starts_with("zh") { "models/zh.tzf" } else { "models/en-ru-uk.tzf" };
+    let model = if explicit_model { get("--model", default_model) } else { default_model.to_string() };
+
     let t0 = Instant::now();
-    let mut models = Models::load_file(&model, &vad).expect("load model");
+    let mut models = Models::load_file(&model, &vad).unwrap_or_else(|e| {
+        eprintln!("failed to load {model}: {e} (lib version {}; run scripts/fetch_models.py)", tinyasr::version());
+        std::process::exit(1);
+    });
     models.set_threads(threads);
     println!("load: {:.2}s, langs={:?}, chunk={}ms", t0.elapsed().as_secs_f32(), models.langs(), models.chunk_ms());
 
