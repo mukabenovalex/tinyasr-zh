@@ -1,0 +1,10 @@
+[package]
+name = "tinyasr-local"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tinyasr = { path = "vendor/tinyasr" }
+
+[profile.release]
+opt-level = 3

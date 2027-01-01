@@ -1,0 +1,11 @@
+/target
+
+# Модели скачиваются скриптом scripts/fetch_models.sh, в git не хранятся
+/models
+*.tzf
+*.tzf.gz
+*.onnx
+*.onnx.gz
+
+# Тестовые и записанные аудио
+/audio
